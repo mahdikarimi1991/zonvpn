@@ -60,6 +60,23 @@ jobs:
           for name in ('ic_launcher', 'ic_launcher_round'):
               open(f'{res}/mipmap-anydpi-v26/{name}.xml', 'w').write(xml)
           open(res + '/values/zon.xml', 'w').write('<resources><color name="zon_bg">#050E14</color></resources>')
+
+          # status bar icon: white Z instead of the V
+          from PIL import ImageDraw
+          names = {os.path.splitext(os.path.basename(f))[0] for f in glob.glob(res + '/drawable*/ic_stat_*')}
+          for f in glob.glob(app + '/src/main/java/**/*.kt', recursive=True):
+              names.update(re.findall(r'setSmallIcon\(\s*R\.drawable\.(\w+)', open(f, encoding='utf-8').read()))
+          assert names, 'status bar icon not found'
+          print('STATUS ICONS', sorted(names))
+          z = Image.new('RGBA', (960, 960), (0, 0, 0, 0))
+          ImageDraw.Draw(z).polygon([(160, 120), (800, 120), (800, 280), (410, 680), (800, 680), (800, 840),
+                                     (160, 840), (160, 680), (550, 280), (160, 280)], fill='white')
+          for name in names:
+              for f in glob.glob(f'{res}/drawable*/{name}.*'):
+                  os.remove(f)
+              for d, k in dict(mdpi=1, hdpi=1.5, xhdpi=2, xxhdpi=3, xxxhdpi=4).items():
+                  os.makedirs(f'{res}/drawable-{d}', exist_ok=True)
+                  z.resize((int(24 * k),) * 2, Image.LANCZOS).save(f'{res}/drawable-{d}/{name}.png')
           PY
           python3 /tmp/brand.py
 
