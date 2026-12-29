@@ -60,6 +60,67 @@ jobs:
           PY
           python3 /tmp/brand.py
 
+      - name: Colors and links
+        run: |
+          cat > /tmp/style.py <<'PY'
+          import re, glob, colorsys
+          main = 'V2rayNG/app/src/main'
+          CHANNEL = 'https://t.me/zonvpn'
+          SUPPORT = 'https://t.me/Zonvpnsupport'
+
+          # links
+          files = glob.glob(main + '/**/AppConfig.kt', recursive=True)
+          assert files, 'AppConfig.kt not found'
+          tg = 0
+          for f in files:
+              s = open(f, encoding='utf-8').read().replace('2dust/v2rayNG', 'mahdikarimi1991/zonvpn')
+              def link(m):
+                  global tg
+                  name, url = m.group(2), m.group(4)
+                  new = url
+                  if 'ISSUE' in name:
+                      new = SUPPORT
+                  elif 't.me/' in url:
+                      new = CHANNEL
+                      tg += 1
+                  if new != url: print('LINK', name, new)
+                  return m.group(1) + name + m.group(3) + new + '"'
+              s = re.sub(r'(const val )(\w+)(\s*=\s*")(https?://[^"]*)"', link, s)
+              s, n = re.subn(r'(const val \w*ISSUE\w*\s*=\s*)"[^"]*"', lambda m: m[1] + '"' + SUPPORT + '"', s)
+              print('SUPPORT links:', n)
+              open(f, 'w', encoding='utf-8').write(s)
+          assert tg, 'telegram link not found'
+
+          # colors: turquoise, with gold accents
+          def recolor(name, hexa):
+              a, rgb = hexa[:-6], hexa[-6:]
+              h, l, sat = colorsys.rgb_to_hls(*(int(rgb[i:i+2], 16) / 255 for i in (0, 2, 4)))
+              n = name.lower()
+              if sat < 0.25 or 'error' in n or 'red' in n:
+                  return hexa
+              gold = any(k in n for k in ('secondary', 'tertiary', 'accent', 'fab', 'active', 'select'))
+              r = colorsys.hls_to_rgb((46 if gold else 174) / 360, l, max(sat, 0.7))
+              return a + ''.join('%02X' % round(x * 255) for x in r)
+
+          total = 0
+          for f in glob.glob(main + '/**/*.kt', recursive=True) + glob.glob(main + '/res/values*/*.xml'):
+              s = open(f, encoding='utf-8').read()
+              old = s
+              if f.endswith('.kt'):
+                  s = re.sub(r'(\w+)(\s*=\s*Color\(0x)([0-9A-Fa-f]{8})',
+                             lambda m: m[1] + m[2] + recolor(m[1], m[3]), s)
+                  s = re.sub(r'(dynamicColor\s*:\s*Boolean\s*=\s*)true', r'\g<1>false', s)
+              else:
+                  s = re.sub(r'(<color name="(\w+)">#)([0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})(?=<)',
+                             lambda m: m[1] + recolor(m[2], m[3]), s)
+              if s != old:
+                  total += 1
+                  print('COLOR', f)
+                  open(f, 'w', encoding='utf-8').write(s)
+          print('color files changed:', total)
+          PY
+          python3 /tmp/style.py
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -94,6 +155,12 @@ jobs:
             -Pandroid.injected.signing.store.password="$PASS" \
             -Pandroid.injected.signing.key.alias=zonvpn \
             -Pandroid.injected.signing.key.password="$PASS"
+
+      - name: Rename APKs
+        run: |
+          find V2rayNG/app/build/outputs/apk -name 'v2rayNG_*.apk' | while read f; do
+            mv "$f" "$(dirname "$f")/$(basename "$f" | sed 's/^v2rayNG/Zonvpn/')"
+          done
 
       - uses: actions/upload-artifact@v7
         with:
