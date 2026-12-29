@@ -65,13 +65,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v4.0.0
-
       - name: Build native libraries
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          yes | sdkmanager "ndk;30.0.16248370" "platform-tools" > /dev/null || true
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "ndk;30.0.16248370"
           export NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
           bash compile-hevtun.sh
           mkdir -p V2rayNG/app/libs
