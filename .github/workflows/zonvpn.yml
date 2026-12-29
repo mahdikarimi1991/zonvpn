@@ -151,7 +151,15 @@ jobs:
                       depth += {'(': 1, ')': -1}.get(s[end], 0)
                       end += 1
                   body = s[start:end - 1]
-                  body = re.sub(r'\n[ \t]*(?:tint|colorFilter)\s*=[^\n]*', '', body)
+                  # drop whole tint/colorFilter arguments, even multi-line ones
+                  args, depth, last = [], 0, 0
+                  for i, c in enumerate(body):
+                      depth += (c in '([{') - (c in ')]}')
+                      if c == ',' and depth == 0:
+                          args.append(body[last:i])
+                          last = i + 1
+                  args.append(body[last:])
+                  body = ','.join(a for a in args if not re.match(r'\s*(?:tint|colorFilter)\s*=', a))
                   if calls[-1][1] == 'Icon':
                       body = '\n tint = androidx.compose.ui.graphics.Color.Unspecified,' + body
                   s = s[:start] + body + s[end - 1:]
