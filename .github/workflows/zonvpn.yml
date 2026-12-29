@@ -118,6 +118,50 @@ jobs:
                   print('COLOR', f)
                   open(f, 'w', encoding='utf-8').write(s)
           print('color files changed:', total)
+
+          # promotion entry -> own channel
+          import base64, os, shutil
+          for f in glob.glob(main + '/**/AppConfig.kt', recursive=True):
+              s = open(f, encoding='utf-8').read()
+              def promo(m):
+                  v = CHANNEL if m[2].startswith('http') else base64.b64encode(CHANNEL.encode()).decode()
+                  return m[1] + v + '"'
+              s, n = re.subn(r'(APP_PROMOTION_URL\s*=\s*")([^"]*)"', promo, s)
+              print('PROMOTION links:', n)
+              open(f, 'w', encoding='utf-8').write(s)
+
+          # drawer header logo (a tinted icon shows as a white square)
+          os.makedirs(main + '/res/drawable-nodpi', exist_ok=True)
+          shutil.copy('zonvpn-icon-1024.png', main + '/res/drawable-nodpi/zon_logo.png')
+
+          def fix_header(s):
+              pat = re.compile(r'R\.(?:mipmap|drawable)\.(?!zon_logo)(?!\w+_24dp)\w+')
+              count = 0
+              while True:
+                  m = pat.search(s)
+                  if not m:
+                      return s, count
+                  s = s[:m.start()] + 'R.drawable.zon_logo' + s[m.end():]
+                  count += 1
+                  calls = list(re.finditer(r'\b(Image|Icon)\(', s[:m.start()]))
+                  if not calls:
+                      continue
+                  start, end, depth = calls[-1].end(), calls[-1].end(), 1
+                  while depth and end < len(s):
+                      depth += {'(': 1, ')': -1}.get(s[end], 0)
+                      end += 1
+                  body = s[start:end - 1]
+                  body = re.sub(r'\n[ \t]*(?:tint|colorFilter)\s*=[^\n]*', '', body)
+                  if calls[-1][1] == 'Icon':
+                      body = '\n tint = androidx.compose.ui.graphics.Color.Unspecified,' + body
+                  s = s[:start] + body + s[end - 1:]
+
+          for f in glob.glob(main + '/**/MainDrawer*.kt', recursive=True):
+              s, n = fix_header(open(f, encoding='utf-8').read())
+              print('HEADER', f, n)
+              if not n:
+                  print(open(f, encoding='utf-8').read())
+              open(f, 'w', encoding='utf-8').write(s)
           PY
           python3 /tmp/style.py
 
