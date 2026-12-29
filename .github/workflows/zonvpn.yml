@@ -1,0 +1,101 @@
+name: Build Zonvpn
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Rebrand
+        run: |
+          pip install pillow
+          cat > /tmp/brand.py <<'PY'
+          import re, glob, os
+          from PIL import Image
+          app = 'V2rayNG/app'
+          res = app + '/src/main/res'
+
+          gradle = app + '/build.gradle.kts'
+          s = open(gradle).read()
+          s, n = re.subn(r'applicationId\s*=\s*"com\.v2ray\.ang"', 'applicationId = "com.zonvpn.app"', s)
+          assert n == 1, 'applicationId not found'
+          open(gradle, 'w').write(s)
+
+          count = 0
+          for f in glob.glob(res + '/values*/*.xml'):
+              s = open(f, encoding='utf-8').read()
+              s, n = re.subn(r'(<string name="app_name"[^>]*>)[^<]*(</string>)', r'\g<1>Zonvpn\g<2>', s)
+              count += n
+              open(f, 'w', encoding='utf-8').write(s)
+          assert count, 'app_name not found'
+
+          for f in glob.glob(res + '/mipmap*/ic_launcher*'):
+              os.remove(f)
+          bg = (5, 14, 20, 255)
+          icon = Image.open('zonvpn-icon-1024.png').convert('RGBA')
+          for d, k in dict(mdpi=1, hdpi=1.5, xhdpi=2, xxhdpi=3, xxxhdpi=4).items():
+              p = f'{res}/mipmap-{d}'
+              os.makedirs(p, exist_ok=True)
+              small = icon.resize((int(48 * k),) * 2, Image.LANCZOS)
+              small.save(p + '/ic_launcher.png')
+              small.save(p + '/ic_launcher_round.png')
+              size = int(108 * k)
+              inner = int(size * 0.68)
+              fg = Image.new('RGBA', (size, size), bg)
+              fg.alpha_composite(icon.resize((inner, inner), Image.LANCZOS), ((size - inner) // 2,) * 2)
+              fg.save(p + '/ic_launcher_foreground.png')
+          os.makedirs(res + '/mipmap-anydpi-v26', exist_ok=True)
+          xml = ('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">'
+                 '<background android:drawable="@color/zon_bg"/>'
+                 '<foreground android:drawable="@mipmap/ic_launcher_foreground"/>'
+                 '</adaptive-icon>')
+          for name in ('ic_launcher', 'ic_launcher_round'):
+              open(f'{res}/mipmap-anydpi-v26/{name}.xml', 'w').write(xml)
+          open(res + '/values/zon.xml', 'w').write('<resources><color name="zon_bg">#050E14</color></resources>')
+          PY
+          python3 /tmp/brand.py
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v4.0.0
+
+      - name: Build native libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          yes | sdkmanager "ndk;30.0.16248370" "platform-tools" > /dev/null || true
+          export NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          bash compile-hevtun.sh
+          mkdir -p V2rayNG/app/libs
+          cp -r libs/. V2rayNG/app/libs/
+          git -C AndroidLibXrayLite fetch --tags
+          TAG=$(git -C AndroidLibXrayLite describe --tags --abbrev=0)
+          gh release download "$TAG" -R 2dust/AndroidLibXrayLite -p libv2ray.aar -D V2rayNG/app/libs
+
+      - name: Build APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/key.p12"
+          cd V2rayNG
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew :app:assemblePlaystoreRelease \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/key.p12" \
+            -Pandroid.injected.signing.store.password="$PASS" \
+            -Pandroid.injected.signing.key.alias=zonvpn \
+            -Pandroid.injected.signing.key.password="$PASS"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Zonvpn-apk
+          path: V2rayNG/app/build/outputs/apk/**/*.apk
