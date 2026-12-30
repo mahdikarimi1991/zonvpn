@@ -193,6 +193,213 @@ jobs:
           PY
           python3 /tmp/style.py
 
+      - name: New UI
+        run: |
+          cat > /tmp/ui.py <<'PY'
+          import re
+          base = 'V2rayNG/app/src/main/java/com/v2ray/ang/ui/mobile/'
+
+          def edit(path, old, new, count=1):
+              s = open(base + path, encoding='utf-8').read()
+              assert s.count(old) >= 1, 'not found in ' + path + ': ' + old
+              open(base + path, 'w', encoding='utf-8').write(s.replace(old, new, count))
+
+          def sub(path, pattern, new):
+              s = open(base + path, encoding='utf-8').read()
+              s, n = re.subn(pattern, lambda m: new, s, flags=re.S)
+              assert n, 'not found in ' + path + ': ' + pattern
+              open(base + path, 'w', encoding='utf-8').write(s)
+
+          def imports(path, *names):
+              s = open(base + path, encoding='utf-8').read()
+              lines = ''.join('import %s\n' % n for n in names if 'import %s\n' % n not in s)
+              s = s.replace('\nimport ', '\n' + lines + 'import ', 1)
+              open(base + path, 'w', encoding='utf-8').write(s)
+
+          # 1. dark theme in turquoise and gold
+          theme = 'compose/Theme.kt'
+          colors = dict(
+              primary='25D0BE', onPrimary='00201C', primaryContainer='0F3A3A', onPrimaryContainer='C4FFF6',
+              secondary='F9C310', onSecondary='221900', secondaryContainer='3D3208', onSecondaryContainer='FFE9A0',
+              tertiary='5EEAD4', onTertiary='00201C', tertiaryContainer='0F3A3A', onTertiaryContainer='C4FFF6',
+              error='FFB4AB', errorContainer='93000A', onError='690005', onErrorContainer='FFDAD6',
+              background='050E14', onBackground='EAF6F6', surface='050E14', onSurface='EAF6F6',
+              surfaceVariant='1A2E3D', onSurfaceVariant='A9C3C8', outline='5C7C84', outlineVariant='1E3645',
+              inverseSurface='EAF6F6', inverseOnSurface='050E14', inversePrimary='006B61', scrim='000000',
+              surfaceTint='25D0BE', surfaceContainerLowest='02080C', surfaceContainerLow='081219',
+              surfaceContainer='0B1821', surfaceContainerHigh='0F212C', surfaceContainerHighest='183040')
+          sub(theme, r'private val DarkColor = darkColorScheme\(.*?\n\)',
+              'private val DarkColor = darkColorScheme(\n' +
+              ''.join('    %s = Color(0xFF%s),\n' % kv for kv in colors.items()) + ')')
+          sub(theme, r'val colorConfigType = Color\(0x\w+\)', 'val colorConfigType = Color(0xFF25D0BE)')
+          sub(theme, r'val colorFabActive = Color\(0x\w+\)', 'val colorFabActive = Color(0xFFF9C310)')
+          edit(theme, 'darkTheme: Boolean = resolveDarkTheme(),', 'darkTheme: Boolean = true,')
+          edit(theme, 'dynamicColor && Build', 'false && dynamicColor && Build')
+
+          # 2. rounded server cards
+          pager = 'main/component/MainServerPager.kt'
+          sub(pager, r'modifier = Modifier\n\s*\.fillMaxWidth\(\)\n\s*\.height\(IntrinsicSize\.Min\)',
+              '''modifier = Modifier
+                      .padding(horizontal = 12.dp, vertical = 5.dp)
+                      .fillMaxWidth()
+                      .height(IntrinsicSize.Min)
+                      .clip(RoundedCornerShape(18.dp))
+                      .background(
+                          if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                          else MaterialTheme.colorScheme.surfaceContainerHigh
+                      )
+                      .border(
+                          1.dp,
+                          if (isSelected) MaterialTheme.colorScheme.secondary
+                          else MaterialTheme.colorScheme.outlineVariant,
+                          RoundedCornerShape(18.dp)
+                      )''')
+          s = open(base + pager, encoding='utf-8').read()
+          open(base + pager, 'w', encoding='utf-8').write(re.sub(r'\n[ \t]+ItemDivider\(\)(?=\n)', '', s))
+          imports(pager, 'androidx.compose.foundation.border', 'androidx.compose.foundation.shape.RoundedCornerShape',
+                  'androidx.compose.ui.draw.clip')
+
+          # 3. big connect button in the middle
+          bar = 'main/component/MainBottomBar.kt'
+          s = open(base + bar, encoding='utf-8').read()
+          for p in ('displayText: String', 'isRunning: Boolean', 'isDarkTheme: Boolean', 'onAction: (MainAction) -> Unit'):
+              assert p in s, 'bottom bar changed: ' + p
+          open(base + bar, 'w', encoding='utf-8').write('''package com.v2ray.ang.ui.mobile.main.component
+
+          import androidx.compose.animation.core.Animatable
+          import androidx.compose.animation.core.tween
+          import androidx.compose.foundation.background
+          import androidx.compose.foundation.border
+          import androidx.compose.foundation.clickable
+          import androidx.compose.foundation.layout.Arrangement
+          import androidx.compose.foundation.layout.Box
+          import androidx.compose.foundation.layout.Column
+          import androidx.compose.foundation.layout.WindowInsets
+          import androidx.compose.foundation.layout.fillMaxWidth
+          import androidx.compose.foundation.layout.navigationBars
+          import androidx.compose.foundation.layout.padding
+          import androidx.compose.foundation.layout.size
+          import androidx.compose.foundation.layout.windowInsetsPadding
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.material3.FloatingActionButton
+          import androidx.compose.material3.Icon
+          import androidx.compose.material3.MaterialTheme
+          import androidx.compose.material3.Text
+          import androidx.compose.runtime.Composable
+          import androidx.compose.runtime.LaunchedEffect
+          import androidx.compose.runtime.remember
+          import androidx.compose.runtime.rememberCoroutineScope
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.Brush
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.graphics.graphicsLayer
+          import androidx.compose.ui.res.painterResource
+          import androidx.compose.ui.res.stringResource
+          import androidx.compose.ui.text.style.TextAlign
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import com.v2ray.ang.R
+          import com.v2ray.ang.ui.mobile.compose.colorFabActive
+          import com.v2ray.ang.ui.mobile.main.MainAction
+          import kotlinx.coroutines.launch
+
+          @Composable
+          fun MainBottomBar(
+              displayText: String,
+              isRunning: Boolean,
+              isDarkTheme: Boolean,
+              onAction: (MainAction) -> Unit,
+              modifier: Modifier = Modifier
+          ) {
+              val scope = rememberCoroutineScope()
+              val rotation = remember { Animatable(0f) }
+              val accent = if (isRunning) colorFabActive else MaterialTheme.colorScheme.primary
+              val background = MaterialTheme.colorScheme.background
+
+              LaunchedEffect(isRunning) {
+                  if (!isRunning) rotation.snapTo(0f)
+              }
+
+              Column(
+                  modifier = modifier
+                      .fillMaxWidth()
+                      .background(Brush.verticalGradient(listOf(Color.Transparent, background, background)))
+                      .windowInsetsPadding(WindowInsets.navigationBars)
+                      .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                  Box(
+                      modifier = Modifier
+                          .size(116.dp)
+                          .border(2.dp, accent.copy(alpha = 0.5f), CircleShape),
+                      contentAlignment = Alignment.Center
+                  ) {
+                      FloatingActionButton(
+                          onClick = {
+                              if (!isRunning) {
+                                  scope.launch { rotation.animateTo(720f, tween(durationMillis = 3000)) }
+                              }
+                              onAction(MainAction.ToggleService)
+                          },
+                          modifier = Modifier.size(96.dp),
+                          shape = CircleShape,
+                          containerColor = accent
+                      ) {
+                          Icon(
+                              painter = painterResource(if (isRunning) R.drawable.ic_stop_24dp else R.drawable.ic_play_24dp),
+                              contentDescription = stringResource(if (isRunning) R.string.acc_stop else R.string.acc_start),
+                              tint = Color(0xFF050E14),
+                              modifier = Modifier
+                                  .size(44.dp)
+                                  .graphicsLayer { rotationZ = rotation.value }
+                          )
+                      }
+                  }
+                  Text(
+                      text = displayText,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      textAlign = TextAlign.Center,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                      modifier = Modifier
+                          .clip(CircleShape)
+                          .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                          .clickable { onAction(MainAction.TestCurrentServer) }
+                          .padding(horizontal = 20.dp, vertical = 10.dp)
+                  )
+              }
+          }
+          ''')
+
+          # 4. logo and name at the top
+          top = 'main/component/MainTopBar.kt'
+          edit(top, 'title = stringResource(R.string.title_server),', 'title = "Zonvpn",')
+          comp = 'compose/Components.kt'
+          edit(comp, 'Text(text = title)', '''if (title == "Zonvpn") {
+                                  Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                      Image(
+                                          painter = painterResource(R.drawable.zon_logo),
+                                          contentDescription = null,
+                                          modifier = Modifier.size(36.dp).clip(CircleShape)
+                                      )
+                                      Spacer(Modifier.width(10.dp))
+                                      Text(text = title, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                  }
+                              } else {
+                                  Text(text = title)
+                              }''')
+          imports(comp, 'androidx.compose.foundation.Image', 'androidx.compose.foundation.layout.Row',
+                  'androidx.compose.foundation.layout.Spacer', 'androidx.compose.foundation.layout.size',
+                  'androidx.compose.foundation.layout.width', 'androidx.compose.foundation.shape.CircleShape',
+                  'androidx.compose.ui.draw.clip', 'androidx.compose.ui.unit.dp', 'androidx.compose.ui.res.painterResource')
+          print('new UI applied')
+          PY
+          python3 /tmp/ui.py
+
       - name: Set version
         run: |
           python3 - <<'PY'
